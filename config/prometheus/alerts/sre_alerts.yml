@@ -1,0 +1,75 @@
+groups:
+  - name: sre_order_service
+    interval: 15s
+    rules:
+
+      # ── High error rate ────────────────────────────────────────────────────
+      - alert: HighErrorRate
+        expr: |
+          (
+            rate(http_requests_total{job="order-service", status=~"5.."}[2m])
+            /
+            rate(http_requests_total{job="order-service"}[2m])
+          ) > 0.10
+        for: 1m
+        labels:
+          severity: high
+          service: order-service
+          environment: production
+          team: platform
+        annotations:
+          summary: "High error rate on order-service"
+          description: >-
+            Error rate is {{ printf "%.1f" (mul 100 $value) }}% (threshold 10%)
+            over the last 2 minutes on job={{ $labels.job }}.
+
+      # ── P99 latency spike ──────────────────────────────────────────────────
+      - alert: HighP99Latency
+        expr: |
+          histogram_quantile(0.99,
+            rate(http_request_duration_seconds_bucket{job="order-service"}[5m])
+          ) > 0.8
+        for: 2m
+        labels:
+          severity: medium
+          service: order-service
+          environment: production
+          team: platform
+        annotations:
+          summary: "P99 latency spike on order-service"
+          description: >-
+            P99 latency is {{ printf "%.0f" (mul 1000 $value) }}ms (threshold 800ms)
+            over the last 5 minutes.
+
+      # ── Critical error rate ────────────────────────────────────────────────
+      - alert: CriticalErrorRate
+        expr: |
+          (
+            rate(http_requests_total{job="order-service", status=~"5.."}[2m])
+            /
+            rate(http_requests_total{job="order-service"}[2m])
+          ) > 0.50
+        for: 30s
+        labels:
+          severity: critical
+          service: order-service
+          environment: production
+          team: platform
+        annotations:
+          summary: "CRITICAL error rate on order-service (>50%)"
+          description: >-
+            Error rate is {{ printf "%.1f" (mul 100 $value) }}% — service is
+            severely degraded. Immediate action required.
+
+      # ── Service down ───────────────────────────────────────────────────────
+      - alert: OrderServiceDown
+        expr: up{job="order-service"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: order-service
+          environment: production
+          team: platform
+        annotations:
+          summary: "order-service is unreachable"
+          description: "Prometheus cannot scrape order-service. The service may be down."

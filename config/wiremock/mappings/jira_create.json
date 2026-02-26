@@ -1,0 +1,45 @@
+{
+  "mappings": [
+    {
+      "name": "Jira create issue",
+      "request": {
+        "method": "POST",
+        "urlPattern": "/rest/api/2/issue"
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "10217",
+          "key": "SRE-4217",
+          "self": "http://jira-mock:8080/rest/api/2/issue/10217"
+        }
+      }
+    },
+    {
+      "name": "Jira get issue",
+      "request": {
+        "method": "GET",
+        "urlPattern": "/rest/api/2/issue/.*"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "10217",
+          "key": "SRE-4217",
+          "self": "http://jira-mock:8080/rest/api/2/issue/10217",
+          "fields": {
+            "summary": "Incident — SRE alert auto-created",
+            "status": { "name": "Open" },
+            "priority": { "name": "High" }
+          }
+        }
+      }
+    }
+  ]
+}

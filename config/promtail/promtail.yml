@@ -1,0 +1,53 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # ── Docker container log discovery ──────────────────────────────────────────
+  - job_name: docker-containers
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        filters:
+          - name: label
+            values: ["logging=promtail"]   # only scrape containers with this label
+
+    relabel_configs:
+      # Use container name as the app label
+      - source_labels: [__meta_docker_container_name]
+        regex: /(.*)
+        target_label: app
+
+      # Carry the "service" Docker label through
+      - source_labels: [__meta_docker_container_label_service]
+        target_label: service
+
+      # Carry the "environment" if present
+      - source_labels: [__meta_docker_container_label_environment]
+        target_label: environment
+        replacement: production  # default
+
+    pipeline_stages:
+      # Parse JSON logs emitted by order-service
+      - json:
+          expressions:
+            level: level
+            msg: msg
+            service: service
+            trace_id: trace_id
+
+      # Set the log level label for filtering
+      - labels:
+          level:
+          service:
+          trace_id:
+
+      # Drop debug-level logs to reduce volume
+      - drop:
+          expression: '.*level.*debug.*'

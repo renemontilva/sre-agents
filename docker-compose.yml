@@ -1,0 +1,242 @@
+version: "3.9"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# SRE Multi-Agent Infrastructure Simulation
+#
+# Services:
+#   order-service  — intentionally buggy target app (metrics + logs source)
+#   prometheus     — scrapes /metrics, evaluates alert rules
+#   alertmanager   — routes fired alerts to the sre-agent webhook
+#   loki           — log aggregation backend
+#   promtail       — ships Docker container logs → Loki
+#   grafana        — dashboards (Prometheus + Loki)
+#   jira-mock      — WireMock stub of the Jira REST API
+#   ollama         — local LLM server; pulls llama3.1 on first start automatically
+#   sre-agent      — FastAPI webhook receiver → runs the full agent pipeline
+#
+# Ports:
+#   3000   Grafana       (admin / admin)
+#   5000   SRE Agent webhook  POST /webhook/alert
+#   8080   order-service
+#   8090   Jira mock     (WireMock)
+#   9090   Prometheus
+#   9093   Alertmanager
+#   3100   Loki
+#   11434  Ollama        (LLM — dev only)
+# ──────────────────────────────────────────────────────────────────────────────
+
+networks:
+  sre-net:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  loki-data:
+  grafana-data:
+  ollama-data:
+
+services:
+
+  # ── Misbehaving target service ─────────────────────────────────────────────
+  order-service:
+    build: ./services/order-service
+    container_name: order-service
+    networks: [sre-net]
+    ports:
+      - "8080:8080"
+    environment:
+      ERROR_RATE: "0.35"        # 35 % of requests return HTTP 500
+      LATENCY_MS: "250"         # extra latency added to each request
+    restart: unless-stopped
+    labels:
+      logging: "promtail"       # label used by promtail to discover this container
+      service: "order-service"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Prometheus ─────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.51.2
+    container_name: prometheus
+    networks: [sre-net]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+      - --web.enable-admin-api
+    restart: unless-stopped
+    depends_on:
+      order-service:
+        condition: service_healthy
+
+  # ── Alertmanager ───────────────────────────────────────────────────────────
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: alertmanager
+    networks: [sre-net]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./config/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    restart: unless-stopped
+
+  # ── Loki ───────────────────────────────────────────────────────────────────
+  loki:
+    image: grafana/loki:3.0.0
+    container_name: loki
+    networks: [sre-net]
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./config/loki:/etc/loki:ro
+      - loki-data:/loki
+    command: -config.file=/etc/loki/loki.yml
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Promtail (Docker log shipper → Loki) ───────────────────────────────────
+  promtail:
+    image: grafana/promtail:3.0.0
+    container_name: promtail
+    networks: [sre-net]
+    volumes:
+      - ./config/promtail:/etc/promtail:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: -config.file=/etc/promtail/promtail.yml
+    restart: unless-stopped
+    depends_on:
+      loki:
+        condition: service_healthy
+
+  # ── Grafana ────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: grafana
+    networks: [sre-net]
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_FEATURE_TOGGLES_ENABLE: "lokiLive"
+    restart: unless-stopped
+    depends_on: [prometheus, loki]
+
+  # ── Jira mock (WireMock) ───────────────────────────────────────────────────
+  jira-mock:
+    image: wiremock/wiremock:3.5.4
+    container_name: jira-mock
+    networks: [sre-net]
+    ports:
+      - "8090:8080"
+    volumes:
+      - ./config/wiremock:/home/wiremock:ro
+    command: --verbose --global-response-templating
+    restart: unless-stopped
+
+  # ── Ollama (local LLM — dev only) ──────────────────────────────────────────
+  # On first start the entrypoint pulls llama3.1 in the background while
+  # ollama serve runs. The healthcheck waits until the model is available before
+  # sre-agent is allowed to start.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    networks: [sre-net]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+    # Uncomment to enable NVIDIA GPU acceleration:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 5 && ollama pull llama3.1; wait"]
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list | grep -q llama3.1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+
+  # ── SRE Agent (webhook receiver) ───────────────────────────────────────────
+  sre-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sre-agent
+    networks: [sre-net]
+    ports:
+      - "5000:5000"
+    environment:
+      # LLM backend: "dev" → Ollama, "prod" → Bedrock
+      APP_ENV: dev
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: llama3.1
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      JIRA_URL: http://jira-mock:8080
+      JIRA_PROJECT_KEY: SRE
+      # Prod — Bedrock (set APP_ENV=prod and uncomment):
+      # AWS_REGION: us-east-1
+      # AWS_ACCESS_KEY_ID: ""
+      # AWS_SECRET_ACCESS_KEY: ""
+    volumes:
+      - ~/.aws:/root/.aws:ro   # only needed when APP_ENV=prod (Bedrock)
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+      jira-mock:
+        condition: service_started
+      alertmanager:
+        condition: service_started
+    command: python webhook.py
+
+  # ── Frontend (Next.js dashboard) ───────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sre-frontend
+    networks: [sre-net]
+    ports:
+      - "3001:3000"
+    environment:
+      # Passed to Next.js API routes (server-side only — no NEXT_PUBLIC_ needed)
+      PROMETHEUS_URL:   http://prometheus:9090
+      LOKI_URL:         http://loki:3100
+      SRE_AGENT_URL:    http://sre-agent:5000
+      ALERTMANAGER_URL: http://alertmanager:9093
+    restart: unless-stopped
+    depends_on: [sre-agent, prometheus, loki]

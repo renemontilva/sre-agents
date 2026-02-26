@@ -1,0 +1,45 @@
+global:
+  resolve_timeout: 5m
+
+# ── Routing tree ───────────────────────────────────────────────────────────────
+route:
+  receiver: sre-agent          # default receiver
+  group_by: [alertname, service, environment]
+  group_wait: 10s              # wait before sending first notification
+  group_interval: 30s          # how long to wait before re-sending a group
+  repeat_interval: 5m          # re-notify if still firing
+
+  routes:
+    # Critical alerts → immediately to sre-agent (no grouping delay)
+    - match:
+        severity: critical
+      receiver: sre-agent
+      group_wait: 0s
+      repeat_interval: 10m
+
+    # High severity → sre-agent with short wait
+    - match:
+        severity: high
+      receiver: sre-agent
+      group_wait: 10s
+      repeat_interval: 30m
+
+# ── Receivers ─────────────────────────────────────────────────────────────────
+receivers:
+  - name: sre-agent
+    webhook_configs:
+      - url: http://sre-agent:5000/webhook/alert
+        send_resolved: false   # only send firing alerts
+        http_config:
+          follow_redirects: true
+        max_alerts: 5          # cap payload size
+
+# ── Inhibition rules ──────────────────────────────────────────────────────────
+inhibit_rules:
+  # Suppress lower-severity alerts when a critical alert is already firing
+  # for the same service.
+  - source_match:
+      severity: critical
+    target_match_re:
+      severity: ^(high|medium|low)$
+    equal: [service, environment]
