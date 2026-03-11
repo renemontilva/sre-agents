@@ -8,6 +8,7 @@ version: "3.9"
 #   prometheus     — scrapes /metrics, evaluates alert rules
 #   alertmanager   — routes fired alerts to the sre-agent webhook
 #   loki           — log aggregation backend
+#   loki-mcp       — MCP server for Loki log queries (https://github.com/grafana/loki-mcp)
 #   promtail       — ships Docker container logs → Loki
 #   grafana        — dashboards (Prometheus + Loki)
 #   jira-mock      — WireMock stub of the Jira REST API
@@ -22,6 +23,7 @@ version: "3.9"
 #   9090   Prometheus
 #   9093   Alertmanager
 #   3100   Loki
+#   8081   Loki MCP      (SSE/stream endpoints: /sse, /mcp, /stream)
 #   11434  Ollama        (LLM — dev only)
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -110,6 +112,21 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ── Loki MCP (Model Context Protocol server for Loki) ──────────────────────
+  loki-mcp:
+    build: ./services/loki-mcp
+    container_name: loki-mcp
+    networks: [sre-net]
+    ports:
+      - "8081:8081"
+    environment:
+      LOKI_URL: http://loki:3100
+      PORT: "8081"
+    restart: unless-stopped
+    depends_on:
+      loki:
+        condition: service_healthy
 
   # ── Promtail (Docker log shipper → Loki) ───────────────────────────────────
   promtail:

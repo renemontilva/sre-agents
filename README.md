@@ -245,6 +245,7 @@ python main.py
 | `prometheus` | `9090` | Scrapes metrics every 5 s, evaluates alert rules |
 | `alertmanager` | `9093` | Routes fired alerts to `sre-agent` webhook |
 | `loki` | `3100` | Log aggregation backend |
+| `loki-mcp` | `8081` | MCP server for Loki — SSE/stream at `/sse`, `/mcp`, `/stream` ([grafana/loki-mcp](https://github.com/grafana/loki-mcp)) |
 | `promtail` | — | Ships Docker container logs to Loki |
 | `grafana` | `3000` | Dashboards — Prometheus + Loki pre-wired (`admin`/`admin`) |
 | `jira-mock` | `8090` | WireMock stub of the Jira REST API |
@@ -258,6 +259,7 @@ python main.py
 |---|---|
 | Grafana | http://localhost:3000 — `admin` / `admin` |
 | Prometheus | http://localhost:9090 |
+| Loki MCP | http://localhost:8081 (SSE: `/sse`, stream: `/stream`) |
 | Alertmanager | http://localhost:9093 |
 | WireMock admin | http://localhost:8090/__admin/mappings |
 | SRE Agent | http://localhost:5000 |
