@@ -247,6 +247,7 @@ python main.py
 | `loki` | `3100` | Log aggregation backend |
 | `promtail` | — | Ships Docker container logs to Loki |
 | `grafana` | `3000` | Dashboards — Prometheus + Loki pre-wired (`admin`/`admin`) |
+| `mcp-grafana` | `8000` | MCP server for Grafana — dashboards, Loki, Prometheus, alerts |
 | `jira-mock` | `8090` | WireMock stub of the Jira REST API |
 | `ollama` | `11434` | Local LLM server — pulls `llama3.1` automatically on first start |
 | `sre-agent` | `5000` | FastAPI webhook receiver + full agent pipeline |
@@ -258,6 +259,7 @@ python main.py
 |---|---|
 | Grafana | http://localhost:3000 — `admin` / `admin` |
 | Prometheus | http://localhost:9090 |
+| Grafana MCP | http://localhost:8000 (SSE: `/sse`, health: `/healthz`) — [grafana/mcp-grafana](https://github.com/grafana/mcp-grafana) |
 | Alertmanager | http://localhost:9093 |
 | WireMock admin | http://localhost:8090/__admin/mappings |
 | SRE Agent | http://localhost:5000 |
