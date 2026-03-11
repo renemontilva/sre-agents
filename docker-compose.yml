@@ -8,9 +8,9 @@ version: "3.9"
 #   prometheus     — scrapes /metrics, evaluates alert rules
 #   alertmanager   — routes fired alerts to the sre-agent webhook
 #   loki           — log aggregation backend
-#   loki-mcp       — MCP server for Loki log queries (https://github.com/grafana/loki-mcp)
 #   promtail       — ships Docker container logs → Loki
 #   grafana        — dashboards (Prometheus + Loki)
+#   mcp-grafana    — MCP server for Grafana (dashboards, Loki, Prometheus, alerts)
 #   jira-mock      — WireMock stub of the Jira REST API
 #   ollama         — local LLM server; pulls llama3.1 on first start automatically
 #   sre-agent      — FastAPI webhook receiver → runs the full agent pipeline
@@ -23,7 +23,7 @@ version: "3.9"
 #   9090   Prometheus
 #   9093   Alertmanager
 #   3100   Loki
-#   8081   Loki MCP      (SSE/stream endpoints: /sse, /mcp, /stream)
+#   8000   Grafana MCP  (SSE: /sse, health: /healthz)
 #   11434  Ollama        (LLM — dev only)
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -113,21 +113,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # ── Loki MCP (Model Context Protocol server for Loki) ──────────────────────
-  loki-mcp:
-    build: ./services/loki-mcp
-    container_name: loki-mcp
-    networks: [sre-net]
-    ports:
-      - "8081:8081"
-    environment:
-      LOKI_URL: http://loki:3100
-      PORT: "8081"
-    restart: unless-stopped
-    depends_on:
-      loki:
-        condition: service_healthy
-
   # ── Promtail (Docker log shipper → Loki) ───────────────────────────────────
   promtail:
     image: grafana/promtail:3.0.0
@@ -160,6 +145,23 @@ services:
       GF_FEATURE_TOGGLES_ENABLE: "lokiLive"
     restart: unless-stopped
     depends_on: [prometheus, loki]
+
+  # ── Grafana MCP (Model Context Protocol server — https://github.com/grafana/mcp-grafana)
+  mcp-grafana:
+    image: grafana/mcp-grafana:latest
+    container_name: mcp-grafana
+    networks: [sre-net]
+    ports:
+      - "8000:8000"
+    environment:
+      GRAFANA_URL: http://grafana:3000
+      # Use admin credentials for local dev; prefer GRAFANA_SERVICE_ACCOUNT_TOKEN in prod
+      GRAFANA_USERNAME: admin
+      GRAFANA_PASSWORD: admin
+    restart: unless-stopped
+    depends_on:
+      grafana:
+        condition: service_started
 
   # ── Jira mock (WireMock) ───────────────────────────────────────────────────
   jira-mock:
